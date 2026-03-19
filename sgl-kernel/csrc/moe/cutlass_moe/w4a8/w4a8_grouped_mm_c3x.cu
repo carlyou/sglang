@@ -85,6 +85,82 @@ inline void invoke_gemm(
       chunk_size)
 #define INVOKE_GEMM_WITH_CONFIG(Config) INVOKE_GEMM_WITH_CONFIG_HELPER Config
 
+// Config ID registry for auto-tuning.
+// Each config_id maps to a pre-compiled template instantiation.
+// IDs 0-11: existing configs used in hardcoded dispatch
+// IDs 12-16: additional configs for expanded search space
+void dispatch_by_config_id_w4a8(
+    torch::Tensor& d_tensors,
+    torch::Tensor const& a_tensors,
+    torch::Tensor const& b_tensors,
+    torch::Tensor const& a_scales,
+    torch::Tensor const& b_scales,
+    torch::Tensor const& expert_offsets,
+    torch::Tensor const& problem_sizes,
+    torch::Tensor const& a_strides,
+    torch::Tensor const& b_strides,
+    torch::Tensor const& d_strides,
+    torch::Tensor const& s_strides,
+    int64_t chunk_size,
+    int64_t config_id) {
+  switch (config_id) {
+    case 0:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 32, 512, 2, 1, 1>));
+      break;
+    case 1:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 16, 512, 2, 1, 1>));
+      break;
+    case 2:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 16, 512, 1, 1, 1>));
+      break;
+    case 3:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 32, 512, 2, 1, 1>));
+      break;
+    case 4:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 64, 512, 2, 1, 1>));
+      break;
+    case 5:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 64, 512, 1, 1, 1>));
+      break;
+    case 6:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 16, 512, 1, 1, 1>));
+      break;
+    case 7:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 32, 512, 1, 1, 1>));
+      break;
+    case 8:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 16, 128, 1, 1, 1>));
+      break;
+    case 9:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<128, 32, 128, 1, 1, 1>));
+      break;
+    case 10:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<128, 32, 128, 2, 1, 1>));
+      break;
+    case 11:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<128, 64, 128, 1, 1, 1>));
+      break;
+    // New configs for expanded auto-tuning search space
+    case 12:
+      INVOKE_GEMM_WITH_CONFIG((SM90_CO<128, 64, 512, 1, 2, 1>));
+      break;
+    case 13:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 32, 512, 1, 1, 1>));
+      break;
+    case 14:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 64, 512, 1, 1, 1>));
+      break;
+    case 15:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 32, 128, 1, 1, 1>));
+      break;
+    case 16:
+      INVOKE_GEMM_WITH_CONFIG((SM90_PP<64, 32, 512, 1, 1, 1>));
+      break;
+    default:
+      TORCH_CHECK(false, "Invalid config_id for w4a8 MoE GEMM: ", config_id);
+  }
+}
+
 void dispatch_w4a8_moe_mm_sm90(
     torch::Tensor& d_tensors,
     torch::Tensor const& a_tensors,
@@ -98,7 +174,18 @@ void dispatch_w4a8_moe_mm_sm90(
     torch::Tensor const& d_strides,
     torch::Tensor const& s_strides,
     int64_t chunk_size,
-    int64_t topk) {
+    int64_t topk,
+    int64_t config_id) {
+  // If a valid config_id is provided (>= 0), use it directly
+  if (config_id >= 0) {
+    dispatch_by_config_id_w4a8(
+        d_tensors, a_tensors, b_tensors, a_scales, b_scales,
+        expert_offsets, problem_sizes, a_strides, b_strides,
+        d_strides, s_strides, chunk_size, config_id);
+    return;
+  }
+
+  // Default hardcoded dispatch path (config_id == -1)
   uint32_t const m = a_tensors.size(0) / topk;
   uint32_t const n = d_tensors.size(1);
   uint32_t const k = a_tensors.size(1);
@@ -196,7 +283,8 @@ void cutlass_w4a8_moe_mm_sm90(
     torch::Tensor const& d_strides,
     torch::Tensor const& s_strides,
     int64_t chunk_size,
-    int64_t topk) {
+    int64_t topk,
+    int64_t config_id) {
   dispatch_w4a8_moe_mm_sm90(
       d_tensors,
       a_tensors,
@@ -210,5 +298,6 @@ void cutlass_w4a8_moe_mm_sm90(
       d_strides,
       s_strides,
       chunk_size,
-      topk);
+      topk,
+      config_id);
 }
