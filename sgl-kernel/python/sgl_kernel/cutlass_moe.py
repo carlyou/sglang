@@ -57,6 +57,7 @@ def cutlass_w4a8_moe_mm(
     s_strides: torch.tensor,
     chunk_size: int = 128,
     topk: int = 8,
+    config_id: int = -1,
 ):
     """
     Perform grouped matrix multiplication between int4 weights and fp8 activations.
@@ -109,4 +110,5 @@ def cutlass_w4a8_moe_mm(
         s_strides,
         chunk_size,
         topk,
+        config_id,
     )
